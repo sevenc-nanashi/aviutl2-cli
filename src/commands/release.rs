@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use crate::{
     catalog_schema,
-    config::{self, Config, ConfigLoadOpts, load_config},
+    config::{self, Config, ConfigLoadOpts, Project, load_config},
     util::{copy_to_destination, create_zip, fill_template, release_stage_dir},
 };
 
@@ -21,7 +21,7 @@ pub fn run(
     let output_dir = PathBuf::from(&config.release.output_dir);
     fs::create_dir_all(&output_dir)?;
 
-    super::develop::run_optional_commands(Some(&config.release.prebuild), &config.build_group)?;
+    super::develop::run_optional_commands(Some(&config.release.prebuild), &config)?;
 
     let stage_dir =
         build_release_stage(&config, profile, config.release.include.as_deref(), false)?;
@@ -37,7 +37,7 @@ pub fn run(
     let zip_path = output_dir.join(zip_file_name);
     create_zip(&stage_dir, &zip_path)?;
     tracing::info!("リリースパッケージを作成しました: {}", zip_path.display());
-    super::develop::run_optional_commands(Some(&config.release.postbuild), &config.build_group)?;
+    super::develop::run_optional_commands(Some(&config.release.postbuild), &config)?;
 
     if let Some(catalog_config) = &config.catalog {
         tracing::warn!(
@@ -69,11 +69,12 @@ pub(crate) fn build_release_stage(
     refresh: bool,
 ) -> Result<PathBuf> {
     let artifacts = super::develop::resolve_artifacts(config, Some(profile), include, refresh)?;
-    build_release_stage_from_artifacts(artifacts)
+    build_release_stage_from_artifacts(artifacts, &config.project)
 }
 
 pub(crate) fn build_release_stage_from_artifacts(
     artifacts: Vec<super::develop::ResolvedArtifact>,
+    project: &Project,
 ) -> Result<PathBuf> {
     let stage_dir = release_stage_dir()?;
     if stage_dir.exists() {
@@ -83,7 +84,7 @@ pub(crate) fn build_release_stage_from_artifacts(
 
     let mut executed_groups = std::collections::HashSet::new();
     for artifact in artifacts {
-        super::develop::run_build_plan(&artifact.build_plan, &mut executed_groups)?;
+        super::develop::run_build_plan(&artifact.build_plan, &mut executed_groups, project)?;
         copy_to_destination(
             &artifact.source,
             &stage_dir.join(&artifact.destination),

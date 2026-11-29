@@ -9,7 +9,7 @@ use std::process::{Child, Command};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use crate::config::{BuildCommand, Config, ConfigLoadOpts, PlacementMethod, load_config};
+use crate::config::{BuildCommand, Config, ConfigLoadOpts, PlacementMethod, Project, load_config};
 use crate::util::{copy_to_destination, development_dir, find_aviutl2_data_dir, resolve_source};
 
 pub struct ResolvedArtifact {
@@ -40,13 +40,13 @@ pub fn run(
     warn_if_prepare_snapshot_changed(&config, &dev.aviutl2_version)?;
     let install_dir = development_dir(dev)?;
     let profile = profile.as_deref().unwrap_or(&dev.profile);
-    run_optional_commands(Some(&dev.prebuild), &config.build_group)?;
+    run_optional_commands(Some(&dev.prebuild), &config)?;
     let artifacts = resolve_artifacts(&config, Some(profile), None, refresh)?;
     let data_dir = find_aviutl2_data_dir(&install_dir)?;
     let mut anything_copied = false;
     let mut executed_groups = HashSet::new();
     for artifact in artifacts {
-        run_build_plan(&artifact.build_plan, &mut executed_groups)?;
+        run_build_plan(&artifact.build_plan, &mut executed_groups, &config.project)?;
         let dest = data_dir.join(&artifact.destination);
         let needs_copy = matches!(artifact.placement_method, PlacementMethod::Copy);
         if needs_copy {
@@ -58,7 +58,7 @@ pub fn run(
     if anything_copied {
         tracing::info!("成果物を配置しました");
     }
-    run_optional_commands(Some(&dev.postbuild), &config.build_group)?;
+    run_optional_commands(Some(&dev.postbuild), &config)?;
 
     if !skip_start {
         let aviutl_exe = data_dir.parent().unwrap_or(&data_dir).join("aviutl2.exe");
@@ -392,22 +392,26 @@ pub fn resolve_artifacts(
     Ok(resolved)
 }
 
-pub fn run_build_plan(plan: &ResolvedBuild, executed_groups: &mut HashSet<String>) -> Result<()> {
+pub fn run_build_plan(
+    plan: &ResolvedBuild,
+    executed_groups: &mut HashSet<String>,
+    project: &Project,
+) -> Result<()> {
     if let Some(group) = &plan.group {
         if executed_groups.contains(group) {
             return Ok(());
         }
-        run_build_commands(&plan.commands)?;
+        run_build_commands(&plan.commands, project)?;
         executed_groups.insert(group.clone());
         return Ok(());
     }
-    run_build_commands(&plan.commands)
+    run_build_commands(&plan.commands, project)
 }
 
-pub fn run_build_commands(commands: &[String]) -> Result<()> {
+fn run_build_commands(commands: &[String], project: &Project) -> Result<()> {
     for cmd in commands {
         tracing::info!("コマンド実行: {}", cmd);
-        let status = run_shell_command(cmd)?;
+        let status = run_shell_command(cmd, project)?;
         if !status.success() {
             bail!("ビルドコマンドが失敗しました: {}", cmd);
         }
@@ -417,11 +421,11 @@ pub fn run_build_commands(commands: &[String]) -> Result<()> {
 
 pub(crate) fn run_optional_commands(
     commands: Option<&BuildCommand>,
-    build_groups: &std::collections::HashMap<String, BuildCommand>,
+    config: &Config,
 ) -> Result<()> {
-    let commands = resolve_build_commands(commands, build_groups)?;
+    let commands = resolve_build_commands(commands, &config.build_group)?;
     if !commands.is_empty() {
-        run_build_commands(&commands)?;
+        run_build_commands(&commands, &config.project)?;
     }
     Ok(())
 }
@@ -470,18 +474,23 @@ fn resolve_build_commands_inner(
     }
 }
 
-fn run_shell_command(command: &str) -> Result<std::process::ExitStatus> {
-    if cfg!(windows) {
-        Command::new("cmd")
-            .args(["/C", command])
-            .status()
-            .map_err(Into::into)
+fn run_shell_command(command: &str, project: &Project) -> Result<std::process::ExitStatus> {
+    let (shell, flag) = if cfg!(windows) {
+        ("cmd", "/C")
     } else {
-        Command::new("sh")
-            .args(["-c", command])
-            .status()
-            .map_err(Into::into)
+        ("sh", "-c")
+    };
+    let mut process = Command::new(shell);
+    process
+        .args([flag, command])
+        .env("AU2_PROJECT_ID", &project.id)
+        .env("AU2_PROJECT_VERSION", &project.version);
+    if let Some(name) = &project.name {
+        process.env("AU2_PROJECT_NAME", name);
+    } else {
+        process.env_remove("AU2_PROJECT_NAME");
     }
+    Ok(process.status()?)
 }
 
 #[cfg(test)]

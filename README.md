@@ -168,6 +168,18 @@ download_repo = { owner = "sevenc-nanashi", repo = "tinted-aviutl2" }
 
 </details>
 
+### ビルドスクリプトで使える環境変数
+
+`au2 develop`、`au2 preview`、`au2 release` の `build`、`build_group`、`prebuild`、`postbuild` から次の環境変数を参照できます。
+
+| 環境変数              | 値                                                            |
+| --------------------- | ------------------------------------------------------------- |
+| `AU2_PROJECT_ID`      | `project.id`                                                  |
+| `AU2_PROJECT_NAME`    | `project.name`。省略時は未設定                                |
+| `AU2_PROJECT_VERSION` | `project.version`。`au2 release --set-version` 指定時はその値 |
+
+この3変数には設定に基づく値が使われます。ほかの環境変数は親プロセスから引き継ぎます。
+
 ## コマンド一覧
 
 ### `au2 init`

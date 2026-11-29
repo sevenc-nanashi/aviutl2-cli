@@ -30,9 +30,9 @@ pub fn run(
         .include
         .as_deref()
         .or(config.release.include.as_deref());
-    super::develop::run_optional_commands(Some(&config.preview.prebuild), &config.build_group)?;
+    super::develop::run_optional_commands(Some(&config.preview.prebuild), &config)?;
     let artifacts = super::develop::resolve_artifacts(&config, Some(&profile), include, refresh)?;
-    let stage_dir = super::release::build_release_stage_from_artifacts(artifacts)?;
+    let stage_dir = super::release::build_release_stage_from_artifacts(artifacts, &config.project)?;
     let data_dir = find_aviutl2_data_dir(&install_dir)?;
     copy_dir_contents(&stage_dir, &data_dir, true)?;
 
@@ -46,7 +46,7 @@ pub fn run(
         refresh,
     )?;
 
-    super::develop::run_optional_commands(Some(&config.preview.postbuild), &config.build_group)?;
+    super::develop::run_optional_commands(Some(&config.preview.postbuild), &config)?;
 
     if !skip_start {
         let aviutl_exe = data_dir.parent().unwrap_or(&data_dir).join("aviutl2.exe");
