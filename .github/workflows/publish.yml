@@ -70,9 +70,11 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            prefix: -windows
+            target: x86_64-pc-windows-msvc
+            binary: au2.exe
           - os: ubuntu-latest
-            prefix: -linux
+            target: x86_64-unknown-linux-gnu
+            binary: au2
     needs: bump-version
     runs-on: ${{ matrix.os }}
     permissions:
@@ -115,29 +117,23 @@ jobs:
           experimental: true
 
       - name: Prepare release
-        shell: bash
         id: prepare
+        env:
+          VERSION: ${{ needs.bump-version.outputs.new_version }}
+          TARGET: ${{ matrix.target }}
+          BINARY: ${{ matrix.binary }}
         run: |
-          cargo build -r
-          if [ "${{ matrix.os }}" = "windows-latest" ]; then
-            cp target/release/au2.exe ./target/au2-v${{ github.event.inputs.version }}-windows.exe
-            echo "au2_path=./target/au2-v${{ github.event.inputs.version }}-windows.exe" >> $GITHUB_OUTPUT
-          else
-            cp target/release/au2 ./target/au2-v${{ github.event.inputs.version }}-linux
-            echo "au2_path=./target/au2-v${{ github.event.inputs.version }}-linux" >> $GITHUB_OUTPUT
-          fi
-
-          if [[ "${{ inputs.version }}" = *"-"* ]]; then
-            echo "is_prerelease=true" >> $GITHUB_OUTPUT
-          else
-            echo "is_prerelease=false" >> $GITHUB_OUTPUT
-          fi
+          cargo build -r --target "$TARGET"
+          archive="target/au2-v${VERSION}-${TARGET}.tgz"
+          tar -czf "$archive" -C "target/$TARGET/release" "$BINARY"
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
 
       - name: Upload release artifact
         uses: actions/upload-artifact@v7
         with:
-          name: au2${{ matrix.prefix }}
-          path: ${{ steps.prepare.outputs.au2_path }}
+          name: au2-${{ matrix.target }}
+          path: ${{ steps.prepare.outputs.archive }}
+          if-no-files-found: error
   publish:
     needs: build
     runs-on: ubuntu-latest
@@ -150,7 +146,7 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v6
 
-      - name: Download executables
+      - name: Download release archives
         uses: actions/download-artifact@v8
         with:
           pattern: au2-*
@@ -169,6 +165,7 @@ jobs:
           VERSION=$(cat version.txt)
           git fetch ./release.bundle refs/tags/$VERSION:refs/tags/$VERSION
           git pull ./release.bundle $TAG_SHA
+          echo "commit=$TAG_SHA" >> "$GITHUB_OUTPUT"
           if [[ "$VERSION" = *"-"* ]]; then
             echo "is_prerelease=true" >> $GITHUB_OUTPUT
           else
@@ -192,6 +189,18 @@ jobs:
           install: true
           experimental: true
 
+      - name: Sign release manifest
+        id: packslip
+        uses: jdx/packslip@b934a22ba187f1d3928441170b9413c5119360bf # v1.11.2
+        with:
+          artifacts: release-artifacts/au2-*.tgz
+          bin: au2
+          tag: ${{ inputs.version }}
+          commit: ${{ steps.prepare.outputs.commit }}
+          attest: false
+          upload: false
+          out: ${{ runner.temp }}/packslip
+
       - name: Push changes
         run: |
           git push origin HEAD --tags
@@ -203,7 +212,8 @@ jobs:
           prerelease: ${{ steps.prepare.outputs.is_prerelease }}
           fail_on_unmatched_files: true
           files: |
-            ./release-artifacts/au2-*
+            ./release-artifacts/au2-*.tgz
+            ${{ steps.packslip.outputs.bundle }}
 
       - name: Clean up release artifacts
         run: rm -rf ./release-artifacts

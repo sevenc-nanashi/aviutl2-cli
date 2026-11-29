@@ -8,12 +8,15 @@ AviUtl2のプラグイン・スクリプト開発に便利なコマンドライ�
 
 ## インストール
 
-ビルド済みバイナリは[Releases](https://github.com/sevenc-nanashi/aviutl2-cli/releases/latest)からダウンロードできます：
+packslipを使ってインストールできます：
 
 ```toml
+# packslip CLIでインストールする
+packslip install github.com/sevenc-nanashi/aviutl2-cli
+
 # mise.toml の例
 [tools]
-"github:sevenc-nanashi/aviutl2-cli" = { version = "latest", bin = "au2.exe" }
+"packslip:github.com/sevenc-nanashi/aviutl2-cli" = "latest"
 ```
 
 crates.ioからもインストールできます：
